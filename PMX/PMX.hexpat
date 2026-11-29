@@ -703,9 +703,9 @@ struct SoftBodyInterpolation {
 };
 
 struct SoftBodyMaterial {
-    s32 Material_LST;
-    s32 Material_AST;
-    s32 Material_VST;
+    float Material_LST;
+    float Material_AST;
+    float Material_VST;
 };
 
 struct SoftBodyAnchor {

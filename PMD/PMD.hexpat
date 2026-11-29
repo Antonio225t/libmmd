@@ -208,10 +208,11 @@ IKs PMD_IKs @ $;
 // Morphs
 
 enum MorphCategory : u8 {
-    OTHER   = 0x00,
+    HIDDEN  = 0x00,
     EYEBROW = 0x01,
     EYES    = 0x02,
     MOUTH   = 0x03,
+    OTHER   = 0x04
 };
 
 

@@ -231,7 +231,7 @@ struct ModelBodyNew {
     s32 SelectedMorphMouth;
     s32 SelectedMorphOther;
     u8 SerializedGroupCount;
-    bool Flag[SerializedGroupCount]; // Unknown, maybe instead of bool it's an enum of Bone and Morph'
+    bool Flag[SerializedGroupCount]; // Unknown, maybe instead of bool it's an enum of Bone and Morph
     s32 BoneListPos;
     u32 MaxFrame;
     // Frames
@@ -404,6 +404,12 @@ struct Accessory {
 Accessory PMM_Accessory @ $;
 
 
+enum CameraReferenceMode : u8 {
+    NONE,
+    MODEL_ROOT,
+    SELECTED_BONE
+};
+
 enum EditMode : u32 {
     BONE,
     BONE_BOX,
@@ -425,7 +431,7 @@ struct Config {
     u32 TimelineStartFrame;
     u32 TimelineLastFrame;
     EditMode SavedEditMode;
-    u8 CameraReferenceMode;
+    CameraReferenceMode CameraReferenceMode;
     bool PlaybackLoopEnabled;
     bool PlaybackReturnsToStartFrame;
     bool PlaybackStartsAtCurrentFrame;
@@ -433,8 +439,8 @@ struct Config {
     u32 PlayStopFrame;
     bool WaveEnabled;
     char WavePath[256];
-    s32 AVIOffsetX; // float??
-    s32 AVIOffsetY; // float??
+    float AVIOffsetX; // (double check if these are really floats and not s32)
+    float AVIOffsetY; // (double check if these are really floats and not s32)
     float AVIScale;
     char AVIBackgroundPath[256];
     u32 AVIBackgroundEnabled; // Boolean as u32
@@ -448,6 +454,7 @@ struct Config {
     bool GroundShadowEnabled;
     float FPSLimit; // 1000.0f = Unlimited, 30.0f = 30FPS, everything else = 60FPS
     ScreenCaptureMode CaptureMode;
+    // V1 NOTE: According to a comment in V1, some V1 related PMM files ends here.
 };
 
 Config PMM_Config @ $;
@@ -457,23 +464,70 @@ enum PlaybackPhysicsMode : u8 {
     DISABLED,
     ALWAYS,
     ON_OFF,
-    TRACE
+    TRACE // Only in V2 (it seems)
 };
 
-struct ConfigExtra {
-    u32 AccessoryRenderSplitOrder; // Boolean?
+struct ModelSlot {
+    u8 Slot;
+};
+
+struct AccessoryAdditiveBlendEnabled {
+    bool AccessoryAdditiveBlendEnabled;
+};
+
+struct ModelEdgeScale {
+    u32 EdgeScale;
+};
+
+bool PhysicsSectionEnabled = true;
+fn DisablePhysicsSection() {
+    PhysicsSectionEnabled = false;
+};
+bool SelfShadowPresent = true;
+fn NoSelfShadowPresent() {
+    SelfShadowPresent = false;
+};
+struct ConfigExtra<auto ModelSlotCount> {
+    u32 AccessoryRenderSplitOrder;
     float ProjectedShadowAmbientIntensity;
-    if (IsVersionNew()) { // V1 does some weird things
-        bool ProjectedShadowEnabled;
+    if (!IsVersionNew()) {
+        ModelSlot ModelSlots[ModelSlotCount]; // In the code, it checks if the current "i" is not nullptr, if it is, don't read. This probably means that the total count doesn't guarantee it's the size of the slots...
+        AccessoryAdditiveBlendEnabled AccessoriesAdditiveBlendEnabled[255]; // Same as above, some can be nullptr (maybe it's just to check the end of it)
+        // NOTE: Some V1 PMM might end here
+        
+        u32 SharedEdgeScaleBits;
+    }
+    bool ProjectedShadowEnabled;
+    // NOTE: Some V1 PMM might end here
+    
+    if (!IsVersionNew()) {
+        ModelEdgeScale ModelEdgeScale[ModelSlotCount]; // Same as above, some can be nullptr (maybe it's just to check the end of it)
+        // NOTE: Some V1 PMM might end here
+        
+        bool IsPhysicsSectionEnabled;
+        if (!IsPhysicsSectionEnabled) {
+            DisablePhysicsSection();
+        }
+    }
+    
+    if (PhysicsSectionEnabled) {
         PlaybackPhysicsMode PlaybackPhysicsMode;
         float GravityMagnitude;
-        u32 GravityNoise; // float??
+        s32 GravityNoise;
         Vec3 GravityDirection;
         bool GravityNoiseEnabled;
+        // NOTE: Some V1 PMM might end here
+        
+        if (!IsVersionNew()) {
+            bool IsSelfShadowSectionPresent;
+            if (!IsSelfShadowSectionPresent) {
+                NoSelfShadowSectionPresent();
+            }
+        }
     }
 };
 
-ConfigExtra PMM_ConfigExtra @ $;
+ConfigExtra<PMM_ModelsLoaded.TotalModelCount> PMM_ConfigExtra @ $;
 
 
 struct GravityKey {
@@ -498,14 +552,20 @@ struct Gravity {
     GravityKeyWithIndex GravityKeys[GravityKeysCount];
 };
 
-Gravity PMM_Gravity @ $;
 
+
+
+enum SelfShadowMode : u8 {
+    OFF,
+    MODE1,
+    MODE2
+};
 
 struct SelfShadowKey {
     u32 Frame;
     u32 Previous;
     u32 Next;
-    u8 Mode; // enum??
+    SelfShadowMode Mode;
     float Distance;
     bool Selected;
 };
@@ -524,26 +584,152 @@ struct ModelRegistrationSlot {
     u32 RegistrationSelection;
 };
 
-struct SelfShadow<auto ModelCount> {
-    bool SelfShadowEnabled;
-    float SelfShadowDistance;
-    
-    SelfShadowKey StartKey;
-    u32 SelfShadowKeysCount;
-    SelfShadowKeyWithIndex SelfShadowKeys[SelfShadowKeysCount];
-    
-    Color ModelOutlineColor;
-    bool BlackBackgroundEnabled;
-    s32 CameraParentModel; // Why are these here?
-    s32 CameraParentBone;
-    CameraAttachmentBasis CameraAttachmentBasis[16];
-    bool FollowCameraEnabled;
-    bool CameraAttachmentFloorSuppressed;
-    bool FloorVisible;
-    s32 MaxFrame;
-    u8 One; // This seems to only be used to check if the file is not over.
-    
-    ModelRegistrationSlot ModelRegistrationSlot[ModelCount];
+struct SelfShadowToonFlag {
+    bool ToonFlag;
 };
 
-SelfShadow<PMM_ModelsLoaded.TotalModelCount> PMM_SelfShadow @ $;
+struct CameraKeyframe {
+    u32 Frame;
+    s32 ParentModel;
+    s32 ParentBone;
+};
+
+bool IsSelfShadowContinuing = true;
+fn SelfShadowEndingSoon() {
+ IsSelfShadowContinuing = false;
+};
+bool IsModelOutlinePresent = true;
+fn ModelOutlineNotPresent() {
+    IsModelOutlinePresent = false;
+};
+bool IsBackgroundSectionPresent = true;
+fn BackgroundSectionNotPresent() {
+    IsBackgroundSectionPresent = false;
+};
+bool IsCameraSectionPresent = true;
+fn CameraSectionNotPresent() {
+    IsCameraSectionPresent = false;
+};
+bool IsAttachmentSectionPresent = true;
+fn AttachmentSectionNotPresent() {
+    IsAttachmentSectionPresent = false;
+};
+bool IsPhysicsFloorSectionPresent = true;
+fn PhysicsFloorSectionNotPresent() {
+    IsPhysicsFloorSectionPresent = false;
+};
+struct SelfShadow<auto ModelCount> {
+    SelfShadowMode SelfShadowMode;
+    float SelfShadowDistance;
+    
+    if (!IsVersionNew()) {
+        SelfShadowToonFlag SelfShadowToonFlags[ModelCount]; // Has the nullptr thing so the model count might be inaccurate
+        // NOTE: Some V1 PMM might end here
+        
+        bool SelfShadowPresent;
+        if (!SelfShadowPresent) {
+            SelfShadowEndingSoon();
+        }
+    }
+    
+    if (IsSelfShadowContinuing) {
+        SelfShadowKey StartKey;
+        u32 SelfShadowKeysCount;
+        SelfShadowKeyWithIndex SelfShadowKeys[SelfShadowKeysCount];
+        // NOTE: Some V1 PMM might end here
+        
+        if (!IsVersionNew()) {
+            bool ModelOutlinePresent;
+            if (!ModelOutlinePresent) {
+                ModelOutlineNotPresent();
+            }
+        }
+        
+        if (IsModelOutlinePresent) {
+            Color ModelOutlineColor;
+            // NOTE: Some V1 PMM might end here
+            
+            if (!IsVersionNew()) {
+                bool BackgroundSectionPresent;
+                if (!BackgroundSectionPresent) {
+                    BackgroundSectionNotPresent();
+                }
+            }
+            
+            if (IsBackgroundSectionPresent) {
+                bool BlackBackgroundEnabled;
+                // NOTE: Some V1 PMM might end here
+                
+                if (!IsVersionNew()) {
+                    bool CameraSectionPresent;
+                    if (!CameraSectionPresent) {
+                        CameraSectionNotPresent();
+                    }
+                }
+                
+                if (IsCameraSectionPresent) {
+                    s32 CameraParentModel; // Why are these here?
+                    s32 CameraParentBone;
+                    
+                    if (!IsVersionNew()) {
+                        if (CameraParentBone > -1 && CameraParentBone < 10000 && CameraParentModel > -1 && CameraParentModel < 1000) {
+                            s32 CameraFramesCount;
+                            CameraKeyframe CameraFrames[CameraFramesCount];
+                            
+                            s32 CameraParentModelV1; // These are basically the same as the others (frames, then current values) but only for V1.
+                            s32 CameraParentBoneV1;
+                        }
+                        // NOTE: Some V1 PMM might end here
+                        
+                        bool AttachmentSectionPresent;
+                        if (!AttachmentSectionPresent) {
+                            AttachmentSectionNotPresent();
+                        }
+                    }
+                    
+                    if (IsAttachmentSectionPresent) {
+                        CameraAttachmentBasis CameraAttachmentBasis[16];
+                        bool FollowCameraEnabled;
+                        bool CameraAttachmentTransformSuppressed;
+                        // NOTE: Some V1 PMM might end here
+                        
+                        if (!IsVersionNew()) {
+                            bool PhysicsFloorSectionPresent;
+                            if (!PhysicsFloorSectionPresent) {
+                                PhysicsFloorSectionNotPresent();
+                            }
+                        }
+                        
+                        if (IsPhysicsFloorSectionPresent) {
+                            bool FloorVisible;
+                            // NOTE: Some V1/V2 PMM might end here
+                            
+                            if (IsVersionNew()) {
+                                s32 MaxFrame;
+                            }
+                            u8 IsModelRegistrationSlotPresent;
+                            
+                            if (IsModelRegistrationSlotPresent) {
+                                ModelRegistrationSlot ModelRegistrationSlot[ModelCount];
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+};
+
+struct GravityAndSelfShadow {
+    if (IsVersionNew()) {
+        Gravity PMM_Gravity;
+        SelfShadow<PMM_ModelsLoaded.TotalModelCount> PMM_SelfShadow;
+    } else {
+        if (SelfShadowPresent) {
+            SelfShadow<PMM_ModelsLoaded.TotalModelCount> PMM_SelfShadow;
+        }
+    }
+};
+
+
+GravityAndSelfShadow PMM_GravityAndSelfShadow @ $;
